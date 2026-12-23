@@ -132,50 +132,6 @@ elif [ "$count" -eq 4 ] && [ "$ifnames" = "eth0 eth1 eth2 eth3" ]; then
     fi
     uci commit network
 
-    # 三个 LAN 都提供 DHCPv4、DHCPv6 和 RA
-    for dhcp_if in lan lan1 lan2; do
-        uci set "dhcp.$dhcp_if=dhcp"
-        uci set "dhcp.$dhcp_if.interface=$dhcp_if"
-        uci set "dhcp.$dhcp_if.start=100"
-        uci set "dhcp.$dhcp_if.limit=150"
-        uci set "dhcp.$dhcp_if.leasetime=12h"
-        uci set "dhcp.$dhcp_if.dhcpv4=server"
-        uci set "dhcp.$dhcp_if.dhcpv6=server"
-        uci set "dhcp.$dhcp_if.ra=server"
-        uci set "dhcp.$dhcp_if.ra_management=1"
-        uci -q delete "dhcp.$dhcp_if.ignore"
-    done
-    uci commit dhcp
-
-    # lan/lan1/lan2 同属 lan 防火墙区域；wan/wan_6 同属 wan 区域。
-    # 这是主路由布局，覆盖脚本开头为单网口模式放开的 WAN 入站。
-    lan_zone=$(uci show firewall | awk -F '[.=]' '/\.@zone\[\d+\]\.name=.lan.$/ {print $2; exit}')
-    wan_zone=$(uci show firewall | awk -F '[.=]' '/\.@zone\[\d+\]\.name=.wan.$/ {print $2; exit}')
-    if [ -n "$lan_zone" ]; then
-        uci set "firewall.$lan_zone.input=ACCEPT"
-        uci set "firewall.$lan_zone.output=ACCEPT"
-        uci set "firewall.$lan_zone.forward=ACCEPT"
-        uci -q delete "firewall.$lan_zone.network"
-        uci add_list "firewall.$lan_zone.network=lan"
-        uci add_list "firewall.$lan_zone.network=lan1"
-        uci add_list "firewall.$lan_zone.network=lan2"
-    fi
-    if [ -n "$wan_zone" ]; then
-        uci set "firewall.$wan_zone.input=REJECT"
-        uci set "firewall.$wan_zone.output=ACCEPT"
-        uci set "firewall.$wan_zone.forward=REJECT"
-        uci set "firewall.$wan_zone.masq=1"
-        uci set "firewall.$wan_zone.mtu_fix=1"
-        uci -q delete "firewall.$wan_zone.network"
-        uci add_list "firewall.$wan_zone.network=wan"
-        uci add_list "firewall.$wan_zone.network=wan_6"
-    fi
-    if ! uci show firewall | grep -Eq "\.src='lan'$"; then
-        forwarding=$(uci add firewall forwarding)
-        uci set "firewall.$forwarding.src=lan"
-        uci set "firewall.$forwarding.dest=wan"
-    fi
-    uci commit firewall
 elif [ "$count" -gt 1 ]; then
     # 多网口设备配置
     # 配置WAN
