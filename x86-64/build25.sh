@@ -45,9 +45,9 @@ fi
 # 输出调试信息
 echo "$(date '+%Y-%m-%d %H:%M:%S') - 开始构建固件..."
 
-# long1 只安装 OpenClash、DDNS-GO 及其必要依赖
-# 不额外安装 DiskMan、Argon、TTYD、文件管理器、Docker、SFTP 等非必须插件
-PACKAGES="$CUSTOM_PACKAGES"
+# long1 只安装 OpenClash、DDNS-GO、文件管理器及其必要依赖
+# 不额外安装 DiskMan、Argon、TTYD、Docker、SFTP 等非必须插件
+PACKAGES="$CUSTOM_PACKAGES luci-i18n-filemanager-zh-cn"
 
 # 若构建openclash 则添加内核
 if echo "$PACKAGES" | grep -q "luci-app-openclash"; then
