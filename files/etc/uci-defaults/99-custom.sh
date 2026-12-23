@@ -60,12 +60,40 @@ esac
 
 # 3. 配置网络
 if [ "$count" -eq 1 ]; then
-    # 单网口设备，DHCP模式
-    uci set network.lan.proto='dhcp'
-    uci delete network.lan.ipaddr
-    uci delete network.lan.netmask
-    uci delete network.lan.gateway
-    uci delete network.lan.dns
+    # long2 单臂旁路由布局（按截图，只改接口，其他配置不动）：
+    # lan=br-lan 静态 10.0.0.2/24，
+    # ipv6 为 lan 的别名接口，DHCPv6 客户端。
+    echo "Using long2 single-arm layout: lan=br-lan($ifnames) 10.0.0.2/24, ipv6 alias of lan" >>$LOGFILE
+
+    # br-lan 只包含这一个物理接口
+    section=$(uci show network | awk -F '[.=]' '/\.@?device\[\d+\]\.name=.br-lan.$/ {print $2; exit}')
+    if [ -z "$section" ]; then
+        section=$(uci add network device)
+        uci set "network.$section.name=br-lan"
+        uci set "network.$section.type=bridge"
+    fi
+    uci -q delete "network.$section.ports"
+    uci add_list "network.$section.ports=$ifnames"
+
+    # lan：静态地址 10.0.0.2/24（网关、DNS 等其他设置保持原样）
+    uci set network.lan=interface
+    uci set network.lan.device='br-lan'
+    uci set network.lan.proto='static'
+    uci -q delete network.lan.ipaddr
+    uci add_list network.lan.ipaddr='10.0.0.2/24'
+    uci -q delete network.lan.netmask
+
+    # ipv6：lan 的别名接口，DHCPv6 客户端
+    uci set network.ipv6=interface
+    uci set network.ipv6.device='@lan'
+    uci set network.ipv6.proto='dhcpv6'
+    uci set network.ipv6.auto='1'
+
+    # 图中只有 lan 和 ipv6 两个接口
+    uci -q delete network.wan
+    uci -q delete network.wan6
+    uci -q delete network.lan1
+    uci -q delete network.lan2
     uci commit network
 elif [ "$count" -gt 1 ]; then
     # 多网口设备配置
