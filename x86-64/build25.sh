@@ -45,7 +45,7 @@ fi
 # 输出调试信息
 echo "$(date '+%Y-%m-%d %H:%M:%S') - 开始构建固件..."
 
-# long1 只安装 OpenClash、DDNS-GO、文件管理器、TTYD 及其必要依赖
+# long1 只安装 OpenClash、DDNS-GO、文件管理器、TTYD、AdGuard Home 及其必要依赖
 # 不额外安装 DiskMan、Argon、Docker、SFTP 等非必须插件
 PACKAGES="$CUSTOM_PACKAGES luci-i18n-filemanager-zh-cn luci-i18n-ttyd-zh-cn"
 
