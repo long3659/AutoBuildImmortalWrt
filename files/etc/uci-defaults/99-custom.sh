@@ -67,6 +67,117 @@ if [ "$count" -eq 1 ]; then
     uci delete network.lan.gateway
     uci delete network.lan.dns
     uci commit network
+elif [ "$count" -eq 4 ] && [ "$ifnames" = "eth0 eth1 eth2 eth3" ]; then
+    # long1 四网口主路由布局（按截图）：
+    # lan=br-lan(eth0) 10.0.0.1/24，wan=eth1 PPPoE，
+    # lan1=eth2 10.0.2.1/24，lan2=eth3 10.0.3.1/24。
+    # wan 的 IPv6 使用 auto，自动生成 wan_6 DHCPv6 客户端并接收 PD。
+    echo "Using long1 four-port layout: lan=eth0 wan=eth1 lan1=eth2 lan2=eth3" >>$LOGFILE
+
+    # br-lan 只包含 eth0
+    section=$(uci show network | awk -F '[.=]' '/\.@?device\[\d+\]\.name=.br-lan.$/ {print $2; exit}')
+    if [ -z "$section" ]; then
+        section=$(uci add network device)
+        uci set "network.$section.name=br-lan"
+        uci set "network.$section.type=bridge"
+    fi
+    uci -q delete "network.$section.ports"
+    uci add_list "network.$section.ports=eth0"
+
+    # lan / lan1 / lan2：三个独立的静态 LAN 网段，各分一个 /64
+    uci set network.lan=interface
+    uci set network.lan.device='br-lan'
+    uci set network.lan.proto='static'
+    uci -q delete network.lan.ipaddr
+    uci add_list network.lan.ipaddr='10.0.0.1/24'
+    uci -q delete network.lan.netmask
+    uci -q delete network.lan.gateway
+    uci -q delete network.lan.dns
+    uci set network.lan.ip6assign='64'
+    uci set network.lan.ip6hint='0'
+
+    uci set network.lan1=interface
+    uci set network.lan1.device='eth2'
+    uci set network.lan1.proto='static'
+    uci -q delete network.lan1.ipaddr
+    uci add_list network.lan1.ipaddr='10.0.2.1/24'
+    uci set network.lan1.ip6assign='64'
+    uci set network.lan1.ip6hint='1'
+    uci set network.lan1.auto='1'
+
+    uci set network.lan2=interface
+    uci set network.lan2.device='eth3'
+    uci set network.lan2.proto='static'
+    uci -q delete network.lan2.ipaddr
+    uci add_list network.lan2.ipaddr='10.0.3.1/24'
+    uci set network.lan2.ip6assign='64'
+    uci set network.lan2.ip6hint='2'
+    uci set network.lan2.auto='1'
+
+    # wan=eth1。构建时启用 PPPoE 则写入账号；未启用时先用 DHCP，避免无账号拨号。
+    uci set network.wan=interface
+    uci set network.wan.device='eth1'
+    uci set network.wan.auto='1'
+    uci set network.wan.ipv6='auto'
+    uci -q delete network.wan6
+    if [ "$enable_pppoe" = "yes" ]; then
+        echo "PPPoE enabled, configuring eth1 as WAN..." >>$LOGFILE
+        uci set network.wan.proto='pppoe'
+        uci set network.wan.username="$pppoe_account"
+        uci set network.wan.password="$pppoe_password"
+        uci set network.wan.peerdns='1'
+    else
+        echo "PPPoE not enabled, configuring eth1 as DHCP WAN." >>$LOGFILE
+        uci set network.wan.proto='dhcp'
+        uci -q delete network.wan.username
+        uci -q delete network.wan.password
+    fi
+    uci commit network
+
+    # 三个 LAN 都提供 DHCPv4、DHCPv6 和 RA
+    for dhcp_if in lan lan1 lan2; do
+        uci set "dhcp.$dhcp_if=dhcp"
+        uci set "dhcp.$dhcp_if.interface=$dhcp_if"
+        uci set "dhcp.$dhcp_if.start=100"
+        uci set "dhcp.$dhcp_if.limit=150"
+        uci set "dhcp.$dhcp_if.leasetime=12h"
+        uci set "dhcp.$dhcp_if.dhcpv4=server"
+        uci set "dhcp.$dhcp_if.dhcpv6=server"
+        uci set "dhcp.$dhcp_if.ra=server"
+        uci set "dhcp.$dhcp_if.ra_management=1"
+        uci -q delete "dhcp.$dhcp_if.ignore"
+    done
+    uci commit dhcp
+
+    # lan/lan1/lan2 同属 lan 防火墙区域；wan/wan_6 同属 wan 区域。
+    # 这是主路由布局，覆盖脚本开头为单网口模式放开的 WAN 入站。
+    lan_zone=$(uci show firewall | awk -F '[.=]' '/\.@zone\[\d+\]\.name=.lan.$/ {print $2; exit}')
+    wan_zone=$(uci show firewall | awk -F '[.=]' '/\.@zone\[\d+\]\.name=.wan.$/ {print $2; exit}')
+    if [ -n "$lan_zone" ]; then
+        uci set "firewall.$lan_zone.input=ACCEPT"
+        uci set "firewall.$lan_zone.output=ACCEPT"
+        uci set "firewall.$lan_zone.forward=ACCEPT"
+        uci -q delete "firewall.$lan_zone.network"
+        uci add_list "firewall.$lan_zone.network=lan"
+        uci add_list "firewall.$lan_zone.network=lan1"
+        uci add_list "firewall.$lan_zone.network=lan2"
+    fi
+    if [ -n "$wan_zone" ]; then
+        uci set "firewall.$wan_zone.input=REJECT"
+        uci set "firewall.$wan_zone.output=ACCEPT"
+        uci set "firewall.$wan_zone.forward=REJECT"
+        uci set "firewall.$wan_zone.masq=1"
+        uci set "firewall.$wan_zone.mtu_fix=1"
+        uci -q delete "firewall.$wan_zone.network"
+        uci add_list "firewall.$wan_zone.network=wan"
+        uci add_list "firewall.$wan_zone.network=wan_6"
+    fi
+    if ! uci show firewall | grep -Eq "\.src='lan'$"; then
+        forwarding=$(uci add firewall forwarding)
+        uci set "firewall.$forwarding.src=lan"
+        uci set "firewall.$forwarding.dest=wan"
+    fi
+    uci commit firewall
 elif [ "$count" -gt 1 ]; then
     # 多网口设备配置
     # 配置WAN
