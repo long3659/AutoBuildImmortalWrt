@@ -114,23 +114,21 @@ elif [ "$count" -eq 4 ] && [ "$ifnames" = "eth0 eth1 eth2 eth3" ]; then
     uci set network.lan2.ip6hint='2'
     uci set network.lan2.auto='1'
 
-    # wan=eth1。构建时启用 PPPoE 则写入账号；未启用时先用 DHCP，避免无账号拨号。
+    # wan=eth1 固定为 PPPoE。构建时填写了账号则写入；
+    # 未填写时保留升级前已有的 PPPoE 账号密码，不改成 DHCP。
     uci set network.wan=interface
     uci set network.wan.device='eth1'
+    uci set network.wan.proto='pppoe'
     uci set network.wan.auto='1'
     uci set network.wan.ipv6='auto'
+    uci set network.wan.peerdns='1'
     uci -q delete network.wan6
-    if [ "$enable_pppoe" = "yes" ]; then
-        echo "PPPoE enabled, configuring eth1 as WAN..." >>$LOGFILE
-        uci set network.wan.proto='pppoe'
+    if [ "$enable_pppoe" = "yes" ] && [ -n "$pppoe_account" ] && [ -n "$pppoe_password" ]; then
+        echo "PPPoE credentials supplied at build time, updating eth1 WAN..." >>$LOGFILE
         uci set network.wan.username="$pppoe_account"
         uci set network.wan.password="$pppoe_password"
-        uci set network.wan.peerdns='1'
     else
-        echo "PPPoE not enabled, configuring eth1 as DHCP WAN." >>$LOGFILE
-        uci set network.wan.proto='dhcp'
-        uci -q delete network.wan.username
-        uci -q delete network.wan.password
+        echo "No PPPoE credentials supplied at build time; keeping existing WAN credentials if any." >>$LOGFILE
     fi
     uci commit network
 
