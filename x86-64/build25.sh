@@ -45,7 +45,7 @@ fi
 # 输出调试信息
 echo "$(date '+%Y-%m-%d %H:%M:%S') - 开始构建固件..."
 
-# long1 只安装 OpenClash、DDNS-GO、文件管理器、TTYD、AdGuard Home 及其必要依赖
+# long1 只安装 OpenClash、DDNS-GO、文件管理器、TTYD、AdGuard Home v1.0.3 及其必要依赖
 # 不额外安装 DiskMan、Argon、Docker、SFTP 等非必须插件
 PACKAGES="$CUSTOM_PACKAGES luci-i18n-filemanager-zh-cn luci-i18n-ttyd-zh-cn"
 
@@ -69,6 +69,25 @@ if echo "$PACKAGES" | grep -q "luci-app-openclash"; then
     wget "$URL" -P /home/build/immortalwrt/packages/
 else
     echo "⚪️ 未选择 luci-app-openclash"
+fi
+
+# 若构建 AdGuard Home 则固定核心版本 v1.0.3（25.12 源里为 1.0.1）
+# 官方核心覆盖软件包的 /usr/bin/AdGuardHome，LuCI 页面仍用源里的 luci-app-adguardhome
+if echo "$PACKAGES" | grep -q "luci-app-adguardhome"; then
+    echo "✅ 已选择 luci-app-adguardhome，添加 AdGuard Home v1.0.3 核心"
+    ADGUARD_VERSION="v1.0.3"
+    ADGUARD_URL="https://github.com/AdguardTeam/AdGuardHome/releases/download/${ADGUARD_VERSION}/AdGuardHome_linux_amd64.tar.gz"
+    ADGUARD_CHECKSUMS_URL="https://github.com/AdguardTeam/AdGuardHome/releases/download/${ADGUARD_VERSION}/checksums.txt"
+    mkdir -p files/usr/bin /tmp/adguardhome
+    wget -qO /tmp/adguardhome/AdGuardHome_linux_amd64.tar.gz "$ADGUARD_URL" || exit 1
+    wget -qO /tmp/adguardhome/checksums.txt "$ADGUARD_CHECKSUMS_URL" || exit 1
+    (cd /tmp/adguardhome && grep "AdGuardHome_linux_amd64.tar.gz" checksums.txt | sha256sum -c -) || exit 1
+    tar -xzf /tmp/adguardhome/AdGuardHome_linux_amd64.tar.gz -C /tmp/adguardhome AdGuardHome/AdGuardHome || exit 1
+    cp /tmp/adguardhome/AdGuardHome/AdGuardHome files/usr/bin/AdGuardHome || exit 1
+    chmod +x files/usr/bin/AdGuardHome
+    echo "✅ AdGuard Home v1.0.3 核心已添加"
+else
+    echo "⚪️ 未选择 luci-app-adguardhome"
 fi
 
 if echo "$PACKAGES" | grep -q "luci-app-ssr-plus"; then
